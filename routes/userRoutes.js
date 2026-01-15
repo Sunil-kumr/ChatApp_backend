@@ -9,6 +9,6 @@ userRouter.post("/login", login);
 userRouter.put("/updateProfile", protectRoute, updateProfile);
 userRouter.get("/check", protectRoute, checkAuth); // Uncomment if checkAuth is defined
 
-// Import user-related rou  
+
 
 export default userRouter; 

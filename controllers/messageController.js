@@ -1,105 +1,149 @@
-import User from '../models/user.js';
-import Message from '../models/message.js';
-import cloudinary from '../lib/Cloudinary.js';
-import { io, userSocketMap } from '../server.js';
+import User from "../models/user.js";
+import Message from "../models/message.js";
+import cloudinary from "../lib/Cloudinary.js";
+import { io, userSocketMap } from "../server.js";
 
-// ✅ Get all users except the logged-in one + unseen messages
+/* ================= GET USERS FOR SIDEBAR ================= */
 export const getUsersForSidebar = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const myId = req.user._id;
 
-    // Fetch all other users
-    const filteredUsers = await User.find({ _id: { $ne: userId } }).select('-password');
+    // Get all users except logged-in user
+    const users = await User.find({ _id: { $ne: myId } }).select("-password");
 
-    // Count unseen messages per user
+    // Count unseen messages from each user
     const unseenMessagesCount = {};
-    const promises = filteredUsers.map(async (user) => {
-      const count = await Message.countDocuments({
-        senderId: user._id,
-        receiverId: userId,
-        seen: false,
-      });
-      if (count > 0) unseenMessagesCount[user._id] = count;
+
+    await Promise.all(
+      users.map(async (user) => {
+        const count = await Message.countDocuments({
+          senderId: user._id,
+          receiverId: myId,
+          seen: false,
+        });
+
+        if (count > 0) {
+          unseenMessagesCount[user._id] = count;
+        }
+      })
+    );
+
+    res.json({
+      success: true,
+      users,
+      unseenMessagesCount,
     });
-
-    await Promise.all(promises);
-
-    res.json({ success: true, users: filteredUsers, unseenMessages: unseenMessagesCount });
   } catch (error) {
-    console.log(error.message);
-    res.json({ success: false, message: error.message });
+    console.error("getUsersForSidebar error:", error.message);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-// ✅ Get all messages between logged-in user and selected user
+/* ================= GET MESSAGES FOR USER ================= */
 export const getMessagesForUser = async (req, res) => {
   try {
-    const { id: selectedUserId } = req.params;
     const myId = req.user._id;
+    const selectedUserId = req.params.id;
 
     const messages = await Message.find({
       $or: [
         { senderId: myId, receiverId: selectedUserId },
         { senderId: selectedUserId, receiverId: myId },
       ],
-    });
+    }).sort({ createdAt: 1 });
 
     // Mark unseen messages as seen
     await Message.updateMany(
-      { senderId: selectedUserId, receiverId: myId, seen: false },
+      {
+        senderId: selectedUserId,
+        receiverId: myId,
+        seen: false,
+      },
       { $set: { seen: true } }
     );
 
-    const user = await User.findById(selectedUserId).select('-password');
+    const user = await User.findById(selectedUserId).select("-password");
 
-    res.json({ success: true, messages, user });
+    res.json({
+      success: true,
+      messages,
+      user,
+    });
   } catch (error) {
-    console.log(error.message);
-    res.json({ success: false, message: error.message });
+    console.error("getMessagesForUser error:", error.message);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-// ✅ Mark specific message as seen
+/* ================= MARK MESSAGE AS SEEN ================= */
 export const markMessagesAsSeen = async (req, res) => {
   try {
-    const { id } = req.params;
-    await Message.findByIdAndUpdate(id, { $set: { seen: true } });
-    res.json({ success: true, message: "Message marked as seen" });
+    const messageId = req.params.id;
+
+    await Message.findByIdAndUpdate(messageId, {
+      $set: { seen: true },
+    });
+
+    res.json({
+      success: true,
+      message: "Message marked as seen",
+    });
   } catch (error) {
-    console.log(error.message);
-    res.json({ success: false, message: error.message });
+    console.error("markMessagesAsSeen error:", error.message);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-// ✅ Send message (text + optional image)
+/* ================= SEND MESSAGE ================= */
 export const sendMessage = async (req, res) => {
   try {
-    const { text, image } = req.body;
-    const receiverId = req.params.id;
     const senderId = req.user._id;
+    const receiverId = req.params.id;
+    const { text, image } = req.body;
 
-    let imageUrl;
-    if (image?.startsWith("data:")) {
-      const uploaded = await cloudinary.uploader.upload(image);
+    let imageUrl = "";
+
+    // ✅ Base64 image upload
+    if (image && image.startsWith("data:image")) {
+      const uploaded = await cloudinary.uploader.upload(image, {
+        folder: "chat_images",
+      });
       imageUrl = uploaded.secure_url;
     }
 
     const newMessage = await Message.create({
-      text,
-      image: imageUrl,
       senderId,
       receiverId,
+      text: text || "",
+      image: imageUrl,
+      seen: false,
     });
 
-    // Emit to receiver if online
+    // socket emit
     const receiverSocketId = userSocketMap[receiverId];
     if (receiverSocketId) {
-      io.to(receiverSocketId).emit('newMessage', newMessage);
+      io.to(receiverSocketId).emit("newMessage", newMessage);
     }
 
-    res.json({ success: true, message: newMessage });
+    res.json({
+      success: true,
+      message: newMessage,
+    });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error("sendMessage error:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
+

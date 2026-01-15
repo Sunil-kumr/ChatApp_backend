@@ -5,7 +5,7 @@ import cloudinary from '../lib/Cloudinary.js';
 
 // SIGNUP
 export const signup = async (req, res) => {
-  const { email, password, fullName, bio } = req.body;
+  const { email, password, fullName,bio } = req.body;
   console.log("Signup request body:", req.body);
 
   try {
@@ -107,30 +107,37 @@ export const updateProfile = async (req, res) => {
     const { fullName, bio, profilePicture } = req.body;
     const userId = req.user._id;
 
-    let updatedUser;
+    const updateData = {};
+
+    if (fullName !== undefined) updateData.fullName = fullName;
+    if (bio !== undefined) updateData.bio = bio;
 
     if (profilePicture) {
-      const uploadedPicture = await cloudinary.uploader.upload(profilePicture);
-      updatedUser = await User.findByIdAndUpdate(
-        userId,
-        { fullName, bio, profilePicture: uploadedPicture.secure_url },
-        { new: true }
-      );
-    } else {
-      updatedUser = await User.findByIdAndUpdate(
-        userId,
-        { fullName, bio },
-        { new: true }
-      );
+      const uploadedPicture = await cloudinary.uploader.upload(profilePicture, {
+        folder: "profile_pictures",
+        resource_type: "image",
+      });
+
+      updateData.profilePicture = uploadedPicture.secure_url;
     }
 
-    const userResponse = { ...updatedUser._doc };
-    delete userResponse.password;
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      updateData,
+      { new: true }
+    ).select("-password");
 
-    res.json({ success: true, user: userResponse, message: 'Profile updated successfully' });
+    res.status(200).json({
+      success: true,
+      user: updatedUser,
+      message: "Profile updated successfully",
+    });
 
   } catch (error) {
     console.error("Update Profile Error:", error);
-    res.status(500).json({ success: false, message: 'Server error' });
+    res.status(500).json({
+      success: false,
+      message: error.message || "Server error",
+    });
   }
 };

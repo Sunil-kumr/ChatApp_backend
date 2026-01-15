@@ -18,10 +18,7 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '4mb' }));
 
-// Routes
-app.get('/', (req, res) => {
-  res.json({ status: 'API is running...' });
-});
+
 
 app.use('/api/auth', userRouter);
 app.use('/api/message', messageRouter);

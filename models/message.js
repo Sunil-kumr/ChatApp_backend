@@ -12,7 +12,11 @@ const messageSchema=new mongoose.Schema({
         required: true      
     },
     text:{ type: String,  },
-    image:{ type: String,  },
+    image: {
+  type: String, // Cloudinary URL
+  default: "",
+},
+
     seen: { type: Boolean, default: false },
  
     
