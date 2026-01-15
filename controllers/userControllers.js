@@ -5,7 +5,7 @@ import cloudinary from '../lib/Cloudinary.js';
 
 // SIGNUP
 export const signup = async (req, res) => {
-  const { email, password, fullName, bio } = req.body; // include bio
+  const { email, password, fullName, bio } = req.body;
   console.log("Signup request body:", req.body);
 
   try {
@@ -29,18 +29,28 @@ export const signup = async (req, res) => {
 
     await newUser.save();
 
+    // Ensure secret is set
+    if (!process.env.JWT_SECRET) {
+      console.error("JWT_SECRET not defined in environment variables!");
+      return res.status(500).json({ success: false, message: "Server misconfiguration: JWT_SECRET missing." });
+    }
+
     const token = generateToken(newUser._id);
+
+    // Never send password to client
+    const userResponse = { ...newUser._doc };
+    delete userResponse.password;
 
     res.status(201).json({
       success: true,
-      user: newUser, // use consistent key "user"
+      user: userResponse,
       token,
       message: "Account created successfully",
     });
 
   } catch (error) {
-    console.error(error.message);
-    res.status(500).json({ success: false, message: error.message });
+    console.error("Signup Error:", error);
+    res.status(500).json({ success: false, message: "Internal server error. Please try again later." });
   }
 };
 
@@ -62,20 +72,30 @@ export const login = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
+    if (!process.env.JWT_SECRET) {
+      return res.status(500).json({ success: false, message: "Server misconfiguration: JWT_SECRET missing." });
+    }
+
     const token = generateToken(user._id);
 
-    res.json({ success: true, user, token, message: "Login successful" });
+    const userResponse = { ...user._doc };
+    delete userResponse.password;
+
+    res.json({ success: true, user: userResponse, token, message: "Login successful" });
 
   } catch (error) {
-    console.error(error.message);
-    res.status(500).json({ success: false, message: error.message });
+    console.error("Login Error:", error);
+    res.status(500).json({ success: false, message: "Internal server error. Please try again later." });
   }
 };
 
 // CHECK AUTH
 export const checkAuth = (req, res) => {
   if (req.user) {
-    return res.status(200).json({ success: true, user: req.user });
+    // Never include password
+    const userResponse = { ...req.user._doc || req.user };
+    delete userResponse.password;
+    return res.status(200).json({ success: true, user: userResponse });
   } else {
     return res.status(401).json({ success: false, message: 'User not authenticated' });
   }
@@ -104,10 +124,13 @@ export const updateProfile = async (req, res) => {
       );
     }
 
-    res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
+    const userResponse = { ...updatedUser._doc };
+    delete userResponse.password;
+
+    res.json({ success: true, user: userResponse, message: 'Profile updated successfully' });
 
   } catch (error) {
-    console.error(error);
+    console.error("Update Profile Error:", error);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };

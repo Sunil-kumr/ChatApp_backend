@@ -68,6 +68,8 @@ io.on('connection', (socket) => {
 
 // Connect to MongoDB
 await connectDB();
+//console.log("JWT Secret =>", process.env.JWT_SECRET);
+
 
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
